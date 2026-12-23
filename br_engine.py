@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 # ===================================================================
-#  SABBIR BR RANK GLORY BOT (Create  Invite  Accept  PK  In-Game)
-#  TURBO + HONOR-SAFE BUILD
-#  Flow: land -> 2min zone me khada -> natural death -> 28s hold ->
-#        QUIT_REQ -> QUIT_RES -> close -> peer re-register -> lobby 8-18s
-#  Har 4th match SAFE (MATCH_END tak) -> honor refill
+#  SABBIR BR RANK GLORY BOT  —  OB56 / 1.135.6  —  INSTANT PIPELINE BUILD
+#  Flow: match found -> UDP match background me -> turant naya search
+#        -> spawn hote hi QUIT_REQ -> 2s tail -> close -> repeat
+#  Honor bachana OFF (SAFE_EVERY_N = 0)
 # ===================================================================
 import threading
 import sys, asyncio, httpx, random, json, socket, struct, time, os, uuid
@@ -102,24 +101,27 @@ GLORY_FILE = os.path.join(CURRENT_DIR, "glory.json")
 TEAMS_DIR = os.path.join(CURRENT_DIR, "teams")
 TOKEN_CACHE_TTL = 1200
 
-START_MATCH_INTERVAL    = 3.0
-NEW_MATCH_DELAY         = 6.0
-LOBBY_HUMAN_DELAY       = (8.0, 18.0)   # lobby me insaan jaisa wait
-MAX_CONCURRENT_MATCHES  = 0       # 0 = unlimited (per account 1 match chalta hai)
+START_MATCH_INTERVAL    = 2.0     # instant requeue retry gap
+NEW_MATCH_DELAY         = 0.5     # match found ke turant baad naya search
+LOBBY_HUMAN_DELAY       = (0.3, 0.9)
+MAX_CONCURRENT_MATCHES  = 0       # 0 = unlimited (koi hold nahi, overlap allowed)
 MAX_MATCH_DURATION      = 2400    # 40m safety cap
-MATCH_IDLE_TIMEOUT      = 75.0    # server chup -> 75s me exit
+MATCH_IDLE_TIMEOUT      = 20.0    # server chup -> 20s me exit
 
 # ===== EXIT MODE (speed vs honor) =====
-EXIT_MODE               = "TURBO"   # SAFE = MATCH_END tak betho | TURBO = death+28s | INSANE = death+12s
-QUIT_AFTER_DEATH_SEC    = 28.0
-QUIT_WAIT_SECONDS       = 3.0
-SAFE_EVERY_N            = 4         # har 4th match SAFE (honor recovery), 0 = off
-DIE_BEFORE_LEAVE        = True      # alive ho to marne do, force-quit nahi
-SUICIDE_AFTER_MIN       = 2.0       # 2 min baad zone me khada -> natural death
+EXIT_MODE               = "INSTANT"  # INSTANT = spawn hote hi quit | TURBO = death+28s | INSANE = death+12s | SAFE = MATCH_END
+QUIT_AFTER_SPAWN_SEC    = 5.0        # INSTANT: startup ke kitne sec baad QUIT_REQ
+INSTANT_MIN_LIFETIME    = 3.0        # INSTANT: itne sec match me rehna compulsory
+QUIT_AFTER_DEATH_SEC    = 12.0
+QUIT_WAIT_SECONDS       = 1.5
+SAFE_EVERY_N            = 0          # 0 = honor bachana OFF
+DIE_BEFORE_LEAVE        = False
+SUICIDE_AFTER_MIN       = 2.0
 
-HONOR_TAIL_SECONDS      = 22.0      # MATCH_END ke baad graceful window
-HONOR_TAIL_DEAD_SECONDS = 8.0       # fallback
-HONOR_HOLD_MAX          = 1500.0    # SAFE mode ka hard cap (25 min)
+HONOR_TAIL_SECONDS      = 22.0
+HONOR_TAIL_DEAD_SECONDS = 8.0
+HONOR_HOLD_MAX          = 1500.0
+HONOR_TAIL_INSTANT_SEC  = 2.0        # INSTANT me quit ke baad sirf itna grace
 
 EXP_REFRESH_INTERVAL    = 30.0
 EXP_REFRESH_AFTER_MATCH_DELAY = 4.0
@@ -213,8 +215,8 @@ def bypass_human_reconnect_delay(attempt):
 
 # =========================== GUEST GEN (ZX_) ===========================
 GEN_uVer = "2018.4.12f1"
-GEN_GameVer = "1.132.21"
-GEN_ReleaseVer = "OB55"
+GEN_GameVer = "1.135.6"
+GEN_ReleaseVer = "OB56"
 GEN_UaUnity = f"UnityPlayer/{GEN_uVer} (UnityWebRequest/1.0, libcurl/8.5.0-DEV)"
 GEN_Hkey = "2ee44819e9b4598845141067b281621874d0d5d7af9d8f7e00c1e54715b7d1e3"
 GEN_Akey = GEN_Hkey.encode()
@@ -225,11 +227,11 @@ GEN_SharedCookie = (
 )
 
 GEN_UserAgents = [
-    "GarenaMSDK/4.0.44(Redmi Note 12 Pro;Android 13;bn;BD;app 1.132.21 2019121229;)",
-    "GarenaMSDK/4.0.44(Samsung SM-M135F;Android 13;bn;BD;app 1.132.21 2019121229;)",
-    "GarenaMSDK/4.0.44(Realme RMX3630;Android 12;bn;BD;app 1.132.21 2019121229;)",
-    "GarenaMSDK/4.0.44(Vivo V2149;Android 13;en;BD;app 1.132.21 2019121229;)",
-    "GarenaMSDK/4.0.44(OnePlus CPH2411;Android 13;en;BD;app 1.132.21 2019121229;)",
+    "GarenaMSDK/4.0.44(Redmi Note 12 Pro;Android 13;bn;BD;app 1.135.6 2019121229;)",
+    "GarenaMSDK/4.0.44(Samsung SM-M135F;Android 13;bn;BD;app 1.135.6 2019121229;)",
+    "GarenaMSDK/4.0.44(Realme RMX3630;Android 12;bn;BD;app 1.135.6 2019121229;)",
+    "GarenaMSDK/4.0.44(Vivo V2149;Android 13;en;BD;app 1.135.6 2019121229;)",
+    "GarenaMSDK/4.0.44(OnePlus CPH2411;Android 13;en;BD;app 1.135.6 2019121229;)",
 ]
 
 GEN_GgreBlob = bytes.fromhex(
@@ -252,7 +254,7 @@ GEN_LoginDataApi = "http://148.113.25.200:2849/getlogindata"
 def _gen_veraddr(region="BD"):
     reg = str(region or "BD").upper()
     lang = "hi" if reg in ("IND", "IN") else "bn"
-    ver = "1.134.21" if reg in ("IND", "IN") else "1.132.21"
+    ver = "1.135.6"
     r = httpx.get(
         "https://version.ggwhitehawk.com/live/ver.php",
         params={
@@ -628,7 +630,7 @@ headers = {
     'Accept-Encoding': 'deflate, gzip',
     'Content-Type': 'application/x-www-form-urlencoded',
     'X-Unity-Version': '2018.4.12f1', 'X-GA-SV': '1791861029',
-    'X-GA': 'v1 1', 'ReleaseVersion': 'OB55'
+    'X-GA': 'v1 1', 'ReleaseVersion': 'OB56'
 }
 
 AES_KEY = b'Yg&tc%DEuh6%Zc^8'
@@ -899,8 +901,8 @@ def cache_get(uid):
                                     'iv_i': bytes.fromhex(a["iv_i"]) if (a.get("iv_i") and isinstance(a["iv_i"], str)) else (a.get("iv_i") or AES_IV),
                                     'functional_addrs': a.get("functional_addrs") or "202.81.106.94:39699",
                                     'informational_addrs': a.get("informational_addrs") or "202.81.106.13:39801",
-                                    'release_version': "OB55",
-                                    'client_version': "1.132.21",
+                                    'release_version': "OB56",
+                                    'client_version': "1.135.6",
                                     'server_url': a.get("server_url") or "https://clientbp.ppmainecoonghj.com",
                                     'login_host': a.get("server_url") or "https://clientbp.ppmainecoonghj.com",
                                     'login_payload_data': b"",
@@ -937,8 +939,8 @@ def cache_get(uid):
                                                 'iv_i': bytes.fromhex(a["iv_i"]) if (a.get("iv_i") and isinstance(a["iv_i"], str)) else (a.get("iv_i") or AES_IV),
                                                 'functional_addrs': a.get("functional_addrs") or "202.81.106.94:39699",
                                                 'informational_addrs': a.get("informational_addrs") or "202.81.106.13:39801",
-                                                'release_version': "OB55",
-                                                'client_version': "1.132.21",
+                                                'release_version': "OB56",
+                                                'client_version': "1.135.6",
                                                 'server_url': a.get("server_url") or "https://clientbp.ppmainecoonghj.com",
                                                 'login_host': a.get("server_url") or "https://clientbp.ppmainecoonghj.com",
                                                 'login_payload_data': b"",
@@ -1020,7 +1022,7 @@ async def get_playstore_version():
 _VER_CACHE: Dict[str, Tuple[Tuple, float]] = {}
 _VER_CACHE_LOCK = asyncio.Lock()
 _VERCFG_SIGN_CACHE: Dict[str, str] = {}
-DEFAULT_VERCFG_SIGN = "c8e41b7a93f02d56e1a94c7b8203f5d1"
+DEFAULT_VERCFG_SIGN = "1.ca0297f5195a4bdf"
 
 def version_config_invalidate():
     _VER_CACHE.clear()
@@ -1048,12 +1050,12 @@ async def version_config(region="ID"):
             if d.get("vercfg_sign"):
                 _VERCFG_SIGN_CACHE[reg] = str(d["vercfg_sign"])
             if su:
-                res = (lr or "OB55", rv or "1.132.21", su, gop_1, app_version)
+                res = (lr or "OB56", rv or "1.135.6", su, gop_1, app_version)
                 _VER_CACHE[reg] = (res, time.time())
                 return res
         except Exception as e:
             print_error(f"[VERCONFIG] {e}")
-        fallback = ("OB55", "1.132.21", "https://loginbp.ppmainecoonghj.com/", "https://ffmconnect.ppmainecoonghj.com", app_version or "1.132.21")
+        fallback = ("OB56", "1.135.6", "https://loginbp.ppmainecoonghj.com/", "https://ffmconnect.ppmainecoonghj.com", app_version or "1.135.6")
         _VER_CACHE[reg] = (fallback, time.time())
         return fallback
 
@@ -1254,7 +1256,7 @@ OB55_MAP_RESOURCES = [
 ]
 
 # ==================== TEAM PACKETS (region-aware) ====================
-def create_team(key, iv, region="BD", game_version="1.132.21", mode=1, match_mode=None):
+def create_team(key, iv, region="BD", game_version="1.135.6", mode=1, match_mode=None):
     region = (str(region).upper() if region else "BD")
     if match_mode is None:
         match_mode = 1 if BR_RANKED else BR_MATCH_MODE
@@ -1278,13 +1280,13 @@ def invite_player_in_team(target_uid, key, iv, region="BD"):
     return create_packet(create_proto({1: 2, 2: {1: int(target_uid), 2: reg, 4: 1}}).hex(),
                          _sq_prefix("05", region), key, iv)
 
-def accept_team_invite(target_uid, group_id, key, iv, region="BD", game_version="1.132.21"):
+def accept_team_invite(target_uid, group_id, key, iv, region="BD", game_version="1.135.6"):
     reg = str(region).upper() if region else "BD"
     fields = {1: 4, 2: {1: int(target_uid), 3: int(target_uid),
         4: bytes.fromhex("0107090a0b120f19202729"), 8: 1,
         9: {1: "08FBA33B0522052002041B0222220007000C00010004000547E265AE1080779546762514110104076fa2e8770e748c3f6a68ed75000000ff08080500cacfa16d",
             2: 235, 3: {14: 80, 11: 86}, 4: "{Y\\R", 6: 13, 7: {2: 4},
-            8: str(game_version or "1.132.21"), 9: 2, 10: 1, 11: "0362625351"},
+            8: str(game_version or "1.135.6"), 9: 2, 10: 1, 11: "0362625351"},
         10: str(group_id),
         11: {"1": "IDC3", "2": 107, "3": reg}, 13: "en", 16: "374f5219",
         20: {1: 21}, 23: "a_6534489873065906362",
@@ -1344,13 +1346,13 @@ REGION_PROFILES: Dict[str, Dict[str, Any]] = {
         "memory_sig_94":       "KqsHT54jON6bxITmlrRyOrXWBqKqZ4BoqPzT/mhtriAfRt2dt7gC8pnAJfj11alcEUA5sD8BshSYQhxXT9RFmU6YzcI1FKK4MwxJcF4+kvelPD1H",
         "storage_95":          111207,
         "hotfix_106":          "https://dl-tata.freefireind.in/live/ABHotUpdates/|https://core-tata.freefireind.in/live/ABHotUpdates/|dff941d41e6e3a9e76f05ed71fdc8d87",
-        "hotfix_hash_107":     "1.6168622e0868ddbd",
+        "hotfix_hash_107":     "1.763c4ba554933976",
         "mem_60": 108009, "mem_61": 3859, "mem_62": 5023,
         "mem_64": 3987,   "mem_65": 108009, "mem_66": 3987, "mem_67": 108009,
         "field_70":            4,
         "region_code_26":      "IND",
         "field_104":           11921,
-        "default_client_version": "1.134.14",
+        "default_client_version": "1.135.6",
         "play_pkg":            "com.garena.game.ffi",
     },
     "DEFAULT": {
@@ -1380,13 +1382,13 @@ REGION_PROFILES: Dict[str, Dict[str, Any]] = {
         "memory_sig_94":       "KqsHT3Yeqo3RLRl8efNiL3aL/1SHwlSrtK0DwNAqdkNBQz70TeVy+icaIwuR3UK4b65Uf3IG5xBFEv0uu+jQZI+rOYCmNCsXjJT4QcZaYgoaaUGG",
         "storage_95":          111107,
         "hotfix_106":          "https://dl-bs.ggpolarbear.com/live/ABHotUpdates/|https://core-bs.ggpolarbear.com/live/ABHotUpdates/|6b2078db9d22dd98f8e9386a39af8462",
-        "hotfix_hash_107":     "c8e41b7a93f02d56e1a94c7b8203f5d1",
+        "hotfix_hash_107":     "1.ca0297f5195a4bdf",
         "mem_60": 52037, "mem_61": 5355, "mem_62": 3723,
         "mem_64": 5483,  "mem_65": 52037, "mem_66": 5483, "mem_67": 52037,
         "field_70":            2,
         "region_code_26":      "ID",
         "field_104":           53792,
-        "default_client_version": "1.132.21",
+        "default_client_version": "1.135.6",
         "play_pkg":            "com.dts.freefireth",
     },
 }
@@ -1428,7 +1430,7 @@ _BRR_14_11 = (
 )
 
 # ==================== TEAM PACKETS (BR) ====================
-def sabbir_br_create_team(key, iv, game_version="1.132.21", region="BD"):
+def sabbir_br_create_team(key, iv, game_version="1.135.6", region="BD"):
     reg = str(region or "BD").upper()
     fields = {
         1: 1,
@@ -1444,7 +1446,7 @@ def sabbir_br_create_team(key, iv, game_version="1.132.21", region="BD"):
                 3: bytes.fromhex(_BRR_14_3),
                 4: "vYY]", 6: 12,
                 7: bytes.fromhex(_BRR_14_7),
-                8: str(game_version or "1.132.21"), 9: 6, 10: 1,
+                8: str(game_version or "1.135.6"), 9: 6, 10: 1,
                 11: b"\x03" + _BRR_14_11.encode(),
             },
             19: 329, 21: bytes.fromhex("374f521955"),
@@ -1465,7 +1467,7 @@ def _sabbir_br_prefix(region="BD"):
     if reg == "BD": return "0519"
     return "0515"
 
-def sabbir_br_join_match(account_id, group_id, key, iv, region="BD", game_version="1.132.21"):
+def sabbir_br_join_match(account_id, group_id, key, iv, region="BD", game_version="1.135.6"):
     reg = str(region or "BD").upper()
     fields = {1: 4, 2: {1: int(account_id), 3: int(account_id),
         4: bytes.fromhex("0107090a0b120f19202729"), 8: 1,
@@ -1577,7 +1579,7 @@ def _build_real_login_fields(access_token, open_id, platform, client_version, de
         3:   str(datetime.now())[:-7],
         4:   "free fire",
         5:   1 if plat_str in ("1", "4") else plat_int,
-        7:   str(client_version or "1.132.21"),
+        7:   str(client_version or "1.135.6"),
         11:  "CarrierDataNetwork",
         19:  (dev or {}).get("unique_device_id") or f"Google|{uuid.uuid4()}",
         20:  (dev or {}).get("client_ip") or "103.145.112.210",
@@ -1657,7 +1659,7 @@ def _build_sabbir_login_dict(access_token, open_id, ts_str, rand_ad_id, rand_ip,
         SABBIR_LOGIN_FIELDS[3] = ts_str
         SABBIR_LOGIN_FIELDS[4] = "free fire"
         SABBIR_LOGIN_FIELDS[5] = 1
-        SABBIR_LOGIN_FIELDS[7] = str(client_ver or "1.134.21")
+        SABBIR_LOGIN_FIELDS[7] = str(client_ver or "1.135.6")
         SABBIR_LOGIN_FIELDS[8] = chosen_os
         SABBIR_LOGIN_FIELDS[9] = "Handheld"
         SABBIR_LOGIN_FIELDS[10] = "WIFI"
@@ -1710,13 +1712,13 @@ def _build_sabbir_login_dict(access_token, open_id, ts_str, rand_ad_id, rand_ip,
         SABBIR_LOGIN_FIELDS[100] = "4"
         SABBIR_LOGIN_FIELDS[104] = 35985
         SABBIR_LOGIN_FIELDS[105] = 1
-        SABBIR_LOGIN_FIELDS[106] = "https://dl-tata.freefireind.in/live/ABHotUpdates/|https://core-tata.freefireind.in/live/ABHotUpdates/|ac2c27398b1d5d95a4b6b6e04fa94066"
-        SABBIR_LOGIN_FIELDS[107] = "1.1686d744a88f55b9"
+        SABBIR_LOGIN_FIELDS[106] = "https://dl-tata.freefireind.in/live/ABHotUpdates/|https://core-tata.freefireind.in/live/ABHotUpdates/|dff941d41e6e3a9e76f05ed71fdc8d87"
+        SABBIR_LOGIN_FIELDS[107] = "1.763c4ba554933976"
     else:
         SABBIR_LOGIN_FIELDS[3] = ts_str
         SABBIR_LOGIN_FIELDS[4] = "free fire"
         SABBIR_LOGIN_FIELDS[5] = 1
-        SABBIR_LOGIN_FIELDS[7] = str(client_ver or "1.132.21")
+        SABBIR_LOGIN_FIELDS[7] = str(client_ver or "1.135.6")
         SABBIR_LOGIN_FIELDS[8] = chosen_os
         SABBIR_LOGIN_FIELDS[9] = "Handheld"
         SABBIR_LOGIN_FIELDS[10] = "WIFI"
@@ -1772,8 +1774,8 @@ def _build_sabbir_login_dict(access_token, open_id, ts_str, rand_ad_id, rand_ip,
         SABBIR_LOGIN_FIELDS[103] = 1
         SABBIR_LOGIN_FIELDS[104] = 49863
         SABBIR_LOGIN_FIELDS[105] = 1
-        SABBIR_LOGIN_FIELDS[106] = "https://dl-bs.ggpolarbear.com/live/ABHotUpdates/|https://core-bs.ggpolarbear.com/live/ABHotUpdates/|ac2c27398b1d5d95a4b6b6e04fa94066"
-        SABBIR_LOGIN_FIELDS[107] = "1.7808b26c4b1c200c"
+        SABBIR_LOGIN_FIELDS[106] = "https://dl-bs.ggpolarbear.com/live/ABHotUpdates/|https://core-bs.ggpolarbear.com/live/ABHotUpdates/|6b2078db9d22dd98f8e9386a39af8462"
+        SABBIR_LOGIN_FIELDS[107] = "1.ca0297f5195a4bdf"
 
     return SABBIR_LOGIN_FIELDS
 
@@ -2073,7 +2075,8 @@ BR_HEX = (
 )
 
 async def start_game_battle_royale(region, client_version, writer, key, iv):
-    packet = bytes.fromhex(BR_HEX)
+    # OB56: packet ke andar ka version string bhi live version se replace hota hai
+    packet = bytes.fromhex(BR_HEX.replace("312e3133302e3232", client_version.encode().hex()))
     try:
         proto = thunderFF_pb2.StartMatch(); proto.ParseFromString(packet)
         if hasattr(proto.main, 'region_list') and len(proto.main.region_list) > 0:
@@ -2336,7 +2339,7 @@ async def decode_packet(packet, key, mask=None):
     return candidates[0]
 
 async def build_match_startup_packets(token, udp_key, match_code, account_id, block_val,
-                                      server_ip="", region="ID", client_version="1.132.21",
+                                      server_ip="", region="ID", client_version="1.135.6",
                                       client_version_code="2019121229", access_token="",
                                       mode_id=BR_MODE_ID, map_id=BR_MAP_ID,
                                       client_launch_ticks=None):
@@ -3063,6 +3066,13 @@ async def play_game(server_ip_port, thunder, sharma, udp_key, match_code,
             if time.time() - t0 > MAX_MATCH_DURATION and not tail_deadline:
                 await send_quit_match()
                 await start_honor_tail(HONOR_TAIL_SECONDS, "Max duration")
+            # ===== INSTANT MODE: spawn hote hi quit, honor ka wait nahi =====
+            if exit_mode == "INSTANT" and not tail_deadline and thunder_sent:
+                _alive = time.time() - t0
+                if _alive >= INSTANT_MIN_LIFETIME and (move_state.server_pos is not None or _alive >= QUIT_AFTER_SPAWN_SEC):
+                    await _award_glory_once()
+                    await send_quit_match()
+                    await start_honor_tail(HONOR_TAIL_INSTANT_SEC, f"Instant quit #{_seq}", reset=True)
             if tail_deadline and time.time() >= tail_deadline:
                 if not match_ended:
                     await send_quit_match()
@@ -3097,7 +3107,7 @@ async def play_game(server_ip_port, thunder, sharma, udp_key, match_code,
                                 await _award_glory_once()
                                 print_success(f"[MATCH #{match_index}] MATCH_END received -> graceful quit")
                                 await send_quit_match()
-                                await start_honor_tail(HONOR_TAIL_SECONDS, "Match end", reset=True)
+                                await start_honor_tail(HONOR_TAIL_INSTANT_SEC if exit_mode == "INSTANT" else HONOR_TAIL_SECONDS, "Match end", reset=True)
                             continue
 
                         if frame['cmd'] == 192:
@@ -3109,7 +3119,12 @@ async def play_game(server_ip_port, thunder, sharma, udp_key, match_code,
                                 died = True
                                 move_state.dead = True
                                 move_state.knocked = False
-                                if exit_mode == "SAFE":
+                                if exit_mode == "INSTANT":
+                                    _rem = max(0.3, INSTANT_MIN_LIFETIME - (time.time() - t0))
+                                    await _award_glory_once()
+                                    await send_quit_match()
+                                    await start_honor_tail(_rem + HONOR_TAIL_INSTANT_SEC, f"Self death [INSTANT #{_seq}]")
+                                elif exit_mode == "SAFE":
                                     await start_honor_tail(HONOR_HOLD_MAX, f"Self death [SAFE #{_seq}]")
                                 elif exit_mode == "INSANE":
                                     await start_honor_tail(12.0, f"Self death [INSANE #{_seq}]")
@@ -3246,7 +3261,7 @@ async def join_clan(jwt_token, clan_id):
             "Expect": "100-continue",
             "Authorization": f"Bearer {jwt_token}",
             "X-Unity-Version": "2018.4.12f1", "X-GA": "v1 1",
-            "ReleaseVersion": "OB55", "Content-Type": "application/octet-stream",
+            "ReleaseVersion": "OB56", "Content-Type": "application/octet-stream",
             "User-Agent": "UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)",
             "Host": base_url.replace("https://", ""),
             "Connection": "Keep-Alive", "Accept-Encoding": "gzip",
@@ -3559,7 +3574,7 @@ async def _handle_team_invite(hex_data, pl, uid_str, current_account_data,
             print_success(f"[TEAM-IN {uid_str}]  ACCEPT: inviter={inviter} group={group_id[:16]}...")
             accepted = False
             _reg = str(current_account_data.get('region', 'BD')) if isinstance(current_account_data, dict) else 'BD'
-            _gv = str(current_account_data.get('client_version', '1.132.21')) if isinstance(current_account_data, dict) else '1.132.21'
+            _gv = str(current_account_data.get('client_version', '1.135.6')) if isinstance(current_account_data, dict) else '1.135.6'
             for attempt in range(3):
                 try:
                     acc = accept_team_invite(int(inviter), group_id, current_key, current_iv, region=_reg, game_version=_gv)
@@ -4195,16 +4210,12 @@ async def functional_battle_royale(addrs, starter_packet, account_region, client
                                 _mcap = f"{active_now}/{MAX_CONCURRENT_MATCHES}" if MAX_CONCURRENT_MATCHES > 0 else f"{active_now} live"
                                 print_success(f"🎯 [MATCH FOUND] {format_uid(uid_str)} ({current_search_region}) -> {server_ip_port} | Match #{match_index} ({_mcap}) · TCP alive")
 
-                                # TCP zinda rakho, peer match ke baad wapas register karo
-                                async with ts["lock"]:
-                                    ts["peers"].pop(uid_str, None)
-                                await _team_member_leave(uid_str, ts=ts)
+                                # ===== PIPELINE: match khatam hone ka wait NAHI =====
+                                # UDP match background me chalta rahega; TCP lobby turant
+                                # wapas register ho kar naya search chalu kar deti hai.
                                 await asyncio.sleep(NEW_MATCH_DELAY)
-                                while not new_match.done():
-                                    await asyncio.sleep(2.0)
-                                await asyncio.sleep(random.uniform(*LOBBY_HUMAN_DELAY))
+                                play_matches[:] = [m for m in play_matches if not m.done()]
                                 reconnects = 0
-                                reconnect_count_total += 1
                                 async with ts["lock"]:
                                     ts["peers"][uid_str] = {
                                         "writer": writer, "data": current_account_data,
@@ -4215,11 +4226,17 @@ async def functional_battle_royale(addrs, starter_packet, account_region, client
                                         ts["leader_uid"] = ts["fixed_leader"]
                                     elif ts.get("fixed_leader"):
                                         ts["leader_uid"] = ts["fixed_leader"]
+                                    ts["searching"] = False
+                                    ts["search_started_at"] = None
                                 _team_active["flag"] = True
                                 if TEAM_MODE:
                                     _ep = int(ts.get("epoch", 0))
                                     team_coord_task = asyncio.create_task(_team_coordinator(_ep))
                                     member_trigger_task = asyncio.create_task(_member_match_trigger(_ep))
+                                else:
+                                    await start_game_battle_royale(current_search_region, client_version, writer, current_key, current_iv)
+                                _search_started_at["t"] = asyncio.get_running_loop().time()
+                                print_info(f"♻️ [PIPE] {format_uid(uid_str)} next match queue ({await _get_match_count(uid_str)} live)")
                                 continue
                             else:
                                 consecutive_parse_failures += 1
@@ -4597,7 +4614,7 @@ async def run_account_worker(ad, label, group_id=None, clan_override=None):
                             "host": ad['server_url'].replace("https://", "").split("/")[0],
                             "x-ga": "v1 1", "content-type": "application/x-www-form-urlencoded",
                             "accept-encoding": "deflate, gzip",
-                            "releaseversion": str(ad.get('release_version', 'OB55')),
+                            "releaseversion": str(ad.get('release_version', 'OB56')),
                             "user-agent": "UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)", "accept": "*/*",
                             "x-unity-version": "2018.4.12f1",
                         }
@@ -4615,7 +4632,7 @@ async def run_account_worker(ad, label, group_id=None, clan_override=None):
         if ENABLE_HTTP_PING:
             _phost = str(ad.get('login_host') or PING_URL).rstrip('/')
             _purl = _phost if _phost.endswith('/Ping') else (_phost + '/Ping')
-            ping_task = asyncio.create_task(ping_worker(acc_id, ad['token'], ad.get('release_version', 'OB55'), region=reg, ping_url=_purl))
+            ping_task = asyncio.create_task(ping_worker(acc_id, ad['token'], ad.get('release_version', 'OB56'), region=reg, ping_url=_purl))
             if DEBUG_TEAM_PACKETS: print_success(f"[PING] Started {acc_id}")
 
         async def exp_refresher():
@@ -4631,7 +4648,7 @@ async def run_account_worker(ad, label, group_id=None, clan_override=None):
                 except Exception: pass
         exp_task = asyncio.create_task(exp_refresher())
         await functional_battle_royale(
-            ad['functional_addrs'], tcp_online, ad.get('region', 'BD'), ad.get('client_version', '1.132.21'),
+            ad['functional_addrs'], tcp_online, ad.get('region', 'BD'), ad.get('client_version', '1.135.6'),
             ad['aes_ak'], ad['iv_i'], account_id=acc_id, account_data=ad,
             account_level=int(ad.get('level', 2) or 2), group_id=group_id
         )
@@ -4719,7 +4736,7 @@ def load_accounts():
 # =========================== MAIN ===========================
 async def main():
     global TEAM_SIZE, TEAM_BOTS, USER_GAME_UID, CLAN_ID, AUTO_JOIN_CLAN, GEN_NAME_PREFIX
-    print_colored("SABBIR BR RANK GLORY BOT")
+    print_colored("SABBIR BR RANK GLORY BOT — OB56 INSTANT PIPELINE")
     loop = asyncio.get_running_loop()
 
     async def _ask(prompt: str) -> str:
@@ -4750,8 +4767,8 @@ async def main():
     if _clan.isdigit():
         CLAN_ID, AUTO_JOIN_CLAN = _clan, True
         print_success(f"[CLAN] clan {_clan} set - sab bots join karenge")
-    print_info(f"Exit mode: {EXIT_MODE} | SAFE har {SAFE_EVERY_N} match | suicide {SUICIDE_AFTER_MIN}min")
-    print_info("Mode: BATTLE ROYALE ONLY")
+    print_info(f"Exit mode: {EXIT_MODE} | spawn quit {QUIT_AFTER_SPAWN_SEC}s | tail {HONOR_TAIL_INSTANT_SEC}s")
+    print_info("Mode: BATTLE ROYALE ONLY | Flow: MATCH FOUND = turant next search (koi wait nahi)")
     print_info(f"GLORY counter resumed: {GLORY_COUNT}")
 
     _accs = load_accounts()
