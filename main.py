@@ -39,7 +39,7 @@ CYAN = "\033[96m"
 RESET = "\033[0m"
 
 # ═══════════════════════════════════════════════════════════════
-#  SABBIR CONFIG & FALLBACKS (BD + IND)
+#  SABBIR CONFIG & FALLBACKS (BD + IND)  — OB56 / 1.135.6
 # ═══════════════════════════════════════════════════════════════
 TARGET_COUNT = 4
 THREADS_COUNT = 4
@@ -51,10 +51,10 @@ VERBOSE = False
 
 FALLBACK_API_BASE = "https://100067.connect.garena.com"
 FALLBACK_MAJOR_BASE = "https://loginbp.ppmainecoonghj.com"
-FALLBACK_RELEASE_VERSION = "OB55"
+FALLBACK_RELEASE_VERSION = "OB56"
 FALLBACK_APP_VER = {
-    "BD": "1.132.21",
-    "IND": "1.134.21",
+    "BD": "1.135.6",
+    "IND": "1.135.6",
 }
 API_HEX_KEY = "2ee44819e9b4598845141067b281621874d0d5d7af9d8f7e00c1e54715b7d1e3"
 
@@ -140,7 +140,6 @@ _print_lock = threading.Lock()
 _reg_gate_lock = threading.Lock()
 _last_reg_ts = 0.0
 
-
 def format_uid(uid) -> str:
     s = "".join(ch for ch in str(uid or "") if ch.isdigit())
     if len(s) == 10:
@@ -149,10 +148,8 @@ def format_uid(uid) -> str:
         return f"{s[:4]}•{s[4:]}"
     return s or str(uid)
 
-
 def _ln() -> int:
     return inspect.currentframe().f_back.f_lineno
-
 
 def _status(tag: str, msg: str, color: str = GREEN):
     if not VERBOSE:
@@ -160,10 +157,8 @@ def _status(tag: str, msg: str, color: str = GREEN):
     with _print_lock:
         print(f"{color}[SABBIR | {tag}] {msg}{RESET}", flush=True)
 
-
 def _host_of(url: str) -> str:
     return url.replace("https://", "").replace("http://", "").split("/")[0]
-
 
 def _wait_reg_slot():
     global _last_reg_ts
@@ -175,7 +170,6 @@ def _wait_reg_slot():
                 _last_reg_ts = now
                 return
         time.sleep(min(wait, 0.1))
-
 
 def _format_resp(raw: bytes) -> str:
     if not raw:
@@ -192,7 +186,6 @@ def _format_resp(raw: bytes) -> str:
     if txt and sum(c.isprintable() for c in txt) >= len(txt) * 0.7:
         return txt
     return f"hex={raw.hex()[:80]}"
-
 
 def _get_playstore_version(region="BD") -> str:
     pkg = "com.garena.game.ffi" if str(region).upper() in ("IND", "IN") else "com.dts.freefireth"
@@ -218,8 +211,7 @@ def _get_playstore_version(region="BD") -> str:
                 return real[-1]
     except Exception:
         pass
-    return FALLBACK_APP_VER.get(str(region).upper(), "1.132.21")
-
+    return FALLBACK_APP_VER.get(str(region).upper(), "1.135.6")
 
 def check_version(region="BD"):
     reg_up = str(region or "BD").upper()
@@ -282,7 +274,6 @@ def check_version(region="BD"):
         "live": False,
     }
 
-
 def _load_proxies():
     if not os.path.exists(PROXIES_FILE):
         return []
@@ -305,7 +296,6 @@ def _load_proxies():
         pass
     return plist
 
-
 def _apply_random_proxy(s):
     plist = _load_proxies()
     if plist:
@@ -314,7 +304,6 @@ def _apply_random_proxy(s):
         s.proxies.update({"http": px, "https": px})
     else:
         s.proxies.clear()
-
 
 def _get_session(rotate_proxy: bool = False):
     s = getattr(_tl, "s", None)
@@ -335,14 +324,11 @@ def _get_session(rotate_proxy: bool = False):
         _apply_random_proxy(s)
     return s
 
-
 def _sign(payload: str) -> str:
     return hmac.new(API_HEX_KEY.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
-
 def _encrypt(raw: bytes) -> bytes:
     return AES.new(AES_KEY, AES.MODE_CBC, AES_IV).encrypt(pad(raw, AES.block_size))
-
 
 def _varint(n: int) -> bytes:
     if n < 0:
@@ -357,7 +343,6 @@ def _varint(n: int) -> bytes:
         if not n:
             break
     return bytes(out)
-
 
 def _proto(fields: dict) -> bytes:
     out = bytearray()
@@ -374,7 +359,6 @@ def _proto(fields: dict) -> bytes:
             out.extend(_varint((fn << 3) | 2) + _varint(len(ev)) + ev)
     return bytes(out)
 
-
 def _dec_varint(data, off):
     r = 0
     s = 0
@@ -386,7 +370,6 @@ def _dec_varint(data, off):
             return r, off
         s += 7
     return None, off
-
 
 def _extract_raw_fields(data):
     r = {}
@@ -414,7 +397,6 @@ def _extract_raw_fields(data):
         else:
             break
     return r
-
 
 def _dec_proto(data):
     out = {}
@@ -448,7 +430,6 @@ def _dec_proto(data):
             break
     return out
 
-
 def _extract_major_login(ml_resp):
     if not ml_resp or len(ml_resp) <= 32:
         return None
@@ -467,7 +448,6 @@ def _extract_major_login(ml_resp):
             }
     return None
 
-
 def _major_register_result(raw: bytes):
     if not raw:
         return None
@@ -481,7 +461,6 @@ def _major_register_result(raw: bytes):
             pass
     rf = _extract_raw_fields(raw)
     return rf.get(1) if isinstance(rf.get(1), int) else None
-
 
 _ZX_SUPERSCRIPT = {
     "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
@@ -501,7 +480,6 @@ _ZX_UNIQUE_STYLES = [
     "arif么",
 ]
 
-
 def _make_name(prefix=NAME_PREFIX, ascii_fallback: bool = False) -> str:
     if ascii_fallback:
         combo = "".join(random.choices(string.ascii_uppercase + string.digits, k=5))
@@ -511,22 +489,18 @@ def _make_name(prefix=NAME_PREFIX, ascii_fallback: bool = False) -> str:
     sup_digits = "".join(_ZX_SUPERSCRIPT[d] for d in digits)
     return f"{style}{sup_digits}"
 
-
 def _make_password() -> str:
     s = "".join(random.choice(string.ascii_letters + string.digits) for _ in range(10))
     return f"{PASSWORD_PREFIX}{s}"
-
 
 def _field14(open_id: str) -> bytes:
     ob = open_id.encode("utf-8")
     return bytes(ob[i] ^ _XOR_KEYSTREAM[i % 32] for i in range(len(ob)))
 
-
 def _decode_jwt_claims(jwt_token: str) -> dict:
     pb = jwt_token.split(".")[1]
     pb += "=" * ((4 - len(pb) % 4) % 4)
     return json.loads(base64.urlsafe_b64decode(pb))
-
 
 def _random_public_ip(region: str = "BD") -> str:
     if str(region).upper() in ("IND", "IN"):
@@ -534,7 +508,6 @@ def _random_public_ip(region: str = "BD") -> str:
     else:
         a, b = random.choice([(42, 0), (59, 152), (103, 108), (103, 230), (118, 179), (27, 147)])
     return f"{a}.{b}.{random.randint(1, 254)}.{random.randint(2, 253)}"
-
 
 def _login_proto(open_id, access_token, lang, region, client_ver, device_name=None) -> bytes:
     reg = str(region or DEFAULT_REGION).upper()
@@ -566,8 +539,8 @@ def _login_proto(open_id, access_token, lang, region, client_ver, device_name=No
             94: "KqsHT0cG8J6T3KEYS5LdBYzcF7/3nDqu2jkhBqo5qOU5dHm1PoLlrhou3p5Rei7YKosANKYYDfUDguXUGUyDaZPlgPtHI8h/8YUY6YVDwfkg1fQf",
             95: 111207, 96: '{"cur_rate":[60,90,120],"support_etc2":false}', 97: 1, 99: "4", 100: "4",
             102: {}, 104: 35985, 105: 1,
-            106: "https://dl-tata.freefireind.in/live/ABHotUpdates/|https://core-tata.freefireind.in/live/ABHotUpdates/|ac2c27398b1d5d95a4b6b6e04fa94066",
-            107: "1.1686d744a88f55b9",
+            106: "https://dl-tata.freefireind.in/live/ABHotUpdates/|https://core-tata.freefireind.in/live/ABHotUpdates/|dff941d41e6e3a9e76f05ed71fdc8d87",
+            107: "1.763c4ba554933976",
         })
     else:
         SABBIR_PAYLOAD.update({
@@ -589,12 +562,11 @@ def _login_proto(open_id, access_token, lang, region, client_ver, device_name=No
             94: "KqsHT/JBfwCTDMrgzKaDGNvGCbzfv1uZ2UygUeRU+Tgdrz78N42mIyaTLaKXIJ2Wx1WsVrUvLhxBcq2OO0dMoVwxYeruFFxb/8ByahXQZzVgE5Vq",
             95: 111207, 96: '{"cur_rate":[60,90,120],"support_etc2":false}', 97: 1, 99: "4", 100: "4",
             102: bytes.fromhex("43014246555d055663"), 103: 1, 104: 49863, 105: 1,
-            106: "https://dl-bs.ggpolarbear.com/live/ABHotUpdates/|https://core-bs.ggpolarbear.com/live/ABHotUpdates/|ac2c27398b1d5d95a4b6b6e04fa94066",
-            107: "1.7808b26c4b1c200c",
+            106: "https://dl-bs.ggpolarbear.com/live/ABHotUpdates/|https://core-bs.ggpolarbear.com/live/ABHotUpdates/|6b2078db9d22dd98f8e9386a39af8462",
+            107: "1.ca0297f5195a4bdf",
         })
 
     return _encrypt(_proto(SABBIR_PAYLOAD))
-
 
 def register_guest_only(region="BD", vc=None, tag="P1"):
     reg = str(region or DEFAULT_REGION).upper()
@@ -605,7 +577,7 @@ def register_guest_only(region="BD", vc=None, tag="P1"):
 
     try:
         dev_model, _, _ = random.choice(DEVICES)
-        ua = f"GarenaMSDK/4.0.44({dev_model} ;Android 13;{lang};{reg};app {appv} 2019118047;)"
+        ua = f"GarenaMSDK/4.0.44({dev_model} ;Android 13;{lang};{reg};app {appv} 2019121229;)"
         password = _make_password()
         reg_body = json.dumps(
             {"app_id": 100067, "client_type": 2, "password": password, "source": 2},
@@ -636,7 +608,6 @@ def register_guest_only(region="BD", vc=None, tag="P1"):
     except Exception as exc:
         _status(tag, f"Phase 1 EXCEPTION: {type(exc).__name__}: {exc}", RED)
         return None
-
 
 def verify_in_game(guest, region="BD", vc=None, tag="V1"):
     reg = str(region or DEFAULT_REGION).upper()
@@ -860,10 +831,8 @@ def verify_in_game(guest, region="BD", vc=None, tag="V1"):
     except Exception:
         return None
 
-
 _vc_cache = {}
 _vc_lock = threading.Lock()
-
 
 def _get_cached_vc(region="BD"):
     reg = str(region or DEFAULT_REGION).upper()
@@ -871,7 +840,6 @@ def _get_cached_vc(region="BD"):
         if reg not in _vc_cache:
             _vc_cache[reg] = check_version(reg)
         return _vc_cache[reg]
-
 
 def create_one(region="BD", stop_evt=None):
     if stop_evt and stop_evt.is_set():
@@ -883,7 +851,6 @@ def create_one(region="BD", stop_evt=None):
     if not guest or (stop_evt and stop_evt.is_set()):
         return None
     return verify_in_game(guest, region=reg, vc=vc, tag=f"V-{tag}")
-
 
 def save_accounts(accounts):
     have_txt = set()
@@ -918,7 +885,6 @@ def save_accounts(accounts):
         json.dump(existing, f, indent=2, ensure_ascii=False)
     os.replace(tmp, JSON_PATH)
 
-
 def _select_server():
     print("\n ╭───────────────────────────────────────╮")
     print(" │  ⚡ SABBIR SERVER SELECTION (4 IDs) ⚡ │")
@@ -933,7 +899,6 @@ def _select_server():
         if s_ch in ("2", "IND", "IN"):
             return "IND"
         print("Invalid choice! Enter 1 (BD) or 2 (IND).")
-
 
 def main():
     region = _select_server()
@@ -1000,7 +965,6 @@ def main():
     verified = verified[:TARGET_COUNT]
     save_accounts(verified)
     print(f"\n{GREEN}SABBIR Done: {len(verified)}/{TARGET_COUNT} {region} accounts verified & saved in {time.time() - t0:.2f}s{RESET}", flush=True)
-
 
 if __name__ == "__main__":
     main()
